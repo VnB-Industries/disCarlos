@@ -1,0 +1,53 @@
+# Config disCarlos — copiée dans ~/.config/disclaude/config.toml par install.sh
+# Après modification : systemctl --user restart disclaude
+
+# ── Mot d'activation ─────────────────────────────────────────────────────────
+# Phrases déclencheuses, en minuscules (mots du vocabulaire français de Vosk).
+phrases = ["dis carlos", "dit carlos", "dis carlo"]
+
+# Confiance minimale (0-1). Monter si faux déclenchements, baisser si pas reconnu.
+# Les scores s'affichent dans ~/.cache/disclaude.log (« entendu … (confiance 0.xx) »).
+min_confidence = 0.60
+
+# Secondes sans écoute après un déclenchement.
+cooldown = 8.0
+
+# ── Cible ────────────────────────────────────────────────────────────────────
+# "desktop" : Claude desktop, nouvelle conversation + clic sur l'icône mode vocal.
+# "cli"     : Claude Code dans gnome-terminal (lancer une fois /voice tap dans claude).
+target = "desktop"
+
+# ── Cible desktop ────────────────────────────────────────────────────────────
+# URL ouverte dans Claude desktop ("" = simple mise au premier plan).
+open_url = "claude://claude.ai/new"
+
+# Clic automatique sur l'icône « onde sonore » (mode vocal), retrouvée par image.
+# Calibrer une fois (et après un changement de thème/zoom) :
+#   .venv/bin/python disclaude.py --calibrate
+voice_click = true
+voice_match_threshold = 0.8
+voice_find_timeout = 8.0
+
+# Raccourci clavier (syntaxe xdotool) envoyé en plus, si besoin ("" = aucun).
+mic_shortcut = ""
+
+# ── Cible CLI ────────────────────────────────────────────────────────────────
+# Commande lancée dans le terminal. Vide = votre shell ($SHELL -ic "claude").
+# Exemple zsh : cli_cmd = ["zsh", "-ic", "claude"]
+cli_cmd = []
+cli_cwd = "~"
+# Secondes laissées à la CLI pour démarrer avant d'appuyer sur Espace.
+cli_start_delay = 5.0
+cli_voice_key = "space"
+
+# ── Retour à la détection ────────────────────────────────────────────────────
+# Réponse vocale ("" = aucune ; Claude desktop parle déjà en mode vocal).
+reply = ""
+# Synthèse vocale ({text} = la réponse). Doit bloquer jusqu'à la fin.
+tts_cmd = ["spd-say", "-l", "fr", "-w", "{text}"]
+# Bip si pas de réponse vocale ("" = aucun), et notification de bureau.
+sound = "/usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
+notify = true
+
+# Périphérique ALSA de capture du micro.
+device = "default"

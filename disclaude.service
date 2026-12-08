@@ -1,0 +1,14 @@
+[Unit]
+Description=disClaude - wake word « Dis Carlos » pour Claude desktop
+After=graphical-session.target pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=@DIR@/.venv/bin/python @DIR@/disclaude.py
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:%h/.cache/disclaude.log
+StandardError=append:%h/.cache/disclaude.log
+
+[Install]
+WantedBy=graphical-session.target
