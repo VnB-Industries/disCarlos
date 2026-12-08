@@ -402,12 +402,16 @@ SETTINGS = {
     "voice_click": ("Clic auto sur le mode vocal (oui / non)", bool, lambda v: True, ""),
     "voice_match_threshold": ("Seuil de ressemblance de l'icône (0-1)", float, lambda v: 0 < v <= 1, ""),
     "notify": ("Notification de bureau (oui / non)", bool, lambda v: True, ""),
+    "reply": ("Phrase dite après détection", "text", lambda v: len(v) <= 200,
+              "synthèse vocale, ex. « Je t'écoute » ; tapez « aucune » pour la retirer"),
 }
 DEFAULT_SOUND = DEFAULTS["sound"]
 
 
 def parse_value(kind, text: str):
     text = text.strip()
+    if kind == "text":  # texte libre, casse conservée
+        return "" if text.lower() in ("aucune", "aucun", "non", "none", '""') else text
     if kind is bool:
         if text.lower() in ("oui", "o", "yes", "y", "true", "1", "on"):
             return True
@@ -445,11 +449,18 @@ def set_setting(cfg: dict, config_path: Path, assignment: str) -> int:
         return 2
     write_setting(config_path, key, value)
     print(f"{label} : {fmt(value)}")
+    if key == "reply" and value:
+        cfg = load_config(config_path)
+        if not cfg["tts_cmd"] or not shutil.which(cfg["tts_cmd"][0]):
+            print(f"⚠ Synthèse vocale introuvable ({cfg['tts_cmd'][:1]}) : "
+                  "sudo apt install speech-dispatcher")
+        else:
+            speak(cfg)  # écoute de la phrase
     return 0
 
 
 def fmt(v) -> str:
-    return "oui" if v is True else "non" if v is False else str(v)
+    return "oui" if v is True else "non" if v is False else "(aucune)" if v == "" else str(v)
 
 
 def recent_scores(n: int = 20) -> list[float]:
