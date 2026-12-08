@@ -41,7 +41,9 @@ cli_start_delay = 5.0
 cli_voice_key = "space"
 
 # ── Retour à la détection ────────────────────────────────────────────────────
-# Réponse vocale ("" = aucune ; Claude desktop parle déjà en mode vocal).
+# Phrase prononcée après la détection ("" = aucune). Elle est dite avant le clic
+# sur le mode vocal, pour que Claude ne l'entende pas. Ex. : reply = "Je t'écoute"
+# Modifiable avec : ./configure.sh "reply=Je t'écoute"
 reply = ""
 # Synthèse vocale ({text} = la réponse). Doit bloquer jusqu'à la fin.
 tts_cmd = ["spd-say", "-l", "fr", "-w", "{text}"]

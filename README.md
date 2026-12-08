@@ -89,6 +89,7 @@ Ou en une ligne :
 | `voice_match_threshold` | 0-1 | ressemblance exigée pour l'icône |
 | `sound` | oui / non | bip à la détection |
 | `notify` | oui / non | notification de bureau |
+| `reply` | texte / `aucune` | phrase prononcée après la détection (synthèse vocale `spd-say`), ex. `"reply=Je t'écoute"` |
 
 Tout est aussi dans `~/.config/disclaude/config.toml` (modifiable à la main,
 puis `systemctl --user restart disclaude`).
