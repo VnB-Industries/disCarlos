@@ -26,7 +26,11 @@ cd disCarlos
 ```
 
 Si des paquets manquent, le script affiche la commande `sudo apt install …` à lancer.
-Il télécharge le modèle vocal (~41 Mo) et active le service.
+Il télécharge le modèle vocal (~41 Mo), vous demande votre **phrase de détection**
+(« dis carlos » par défaut) et active le service.
+
+La phrase doit faire au moins deux mots du vocabulaire français ; le script
+refuse les mots inconnus du modèle. Pour la changer plus tard : `./configure.sh`.
 
 ### Calibrage (une fois)
 
@@ -60,14 +64,34 @@ tail -f ~/.cache/disclaude.log
 
 ## Réglages
 
-Fichier : `~/.config/disclaude/config.toml`, puis `systemctl --user restart disclaude`.
+Menu interactif (phrase de détection, seuil de confiance, bip, cible, calibrage…) :
 
-- `min_confidence` : baisser (ex. 0.50) si Carlos ne réagit pas, monter s'il se
-  déclenche tout seul. Les scores de votre voix sont dans le log.
-- `phrases` : changer le mot d'activation (mots du vocabulaire français).
-- `sound = ""` : supprimer le bip.
-- `target = "cli"` : ouvrir Claude Code dans un terminal au lieu de Claude
-  desktop (lancer une fois `/voice tap` dans `claude`).
+```bash
+./configure.sh
+```
+
+Pour le seuil de confiance, le menu affiche vos derniers scores lus dans le log :
+réglez le seuil un peu en dessous. Le service redémarre tout seul à la sortie.
+
+Ou en une ligne :
+
+```bash
+./configure.sh min_confidence=0.55 sound=non "phrase=dis marcel"
+```
+
+| Réglage | Valeurs | Effet |
+|---|---|---|
+| `phrase` | ≥ 2 mots français | phrase de détection |
+| `min_confidence` | 0-1 | plus bas = réagit plus facilement, plus haut = moins de faux déclenchements |
+| `cooldown` | secondes | pause d'écoute après un déclenchement |
+| `target` | `desktop` / `cli` | Claude desktop, ou Claude Code dans un terminal (lancer une fois `/voice tap` dans `claude`) |
+| `voice_click` | oui / non | clic auto sur l'icône du mode vocal |
+| `voice_match_threshold` | 0-1 | ressemblance exigée pour l'icône |
+| `sound` | oui / non | bip à la détection |
+| `notify` | oui / non | notification de bureau |
+
+Tout est aussi dans `~/.config/disclaude/config.toml` (modifiable à la main,
+puis `systemctl --user restart disclaude`).
 
 ## Tester sans rien déclencher
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""disCarlos — mot d'activation « Dis Carlos » pour Claude desktop (Ubuntu / X11).
+"""disCarlos — mot d'activation vocal (« Dis Carlos » par défaut) pour Claude desktop (Ubuntu / X11).
 
 Écoute le micro en continu (reconnaissance vocale locale Vosk, rien n'est
-envoyé sur Internet). Quand « dis Carlos » est entendu :
+envoyé sur Internet). Quand la phrase de détection est entendue :
   1. lance Claude desktop (ou le met au premier plan) sur une nouvelle conversation ;
   2. clique sur l'icône mode vocal (retrouvée par image, voir --calibrate).
 """
@@ -339,6 +339,190 @@ def build_recognizer(model: Model, cfg: dict) -> KaldiRecognizer:
     return rec
 
 
+def normalize_phrase(text: str) -> str:
+    keep = "".join(c if c.isalnum() or c in " '-" else " " for c in text.lower())
+    return " ".join(keep.split())
+
+
+def missing_words(model_dir: str, words: list[str]) -> list[str]:
+    """Mots absents du vocabulaire Vosk (lus dans les avertissements du recognizer)."""
+    code = ("import json,sys; from vosk import Model,KaldiRecognizer,SetLogLevel; "
+            "SetLogLevel(0); KaldiRecognizer(Model(sys.argv[1]),16000,sys.argv[2])")
+    err = subprocess.run([sys.executable, "-c", code, model_dir,
+                          json.dumps(words + ["[unk]"], ensure_ascii=False)],
+                         capture_output=True, text=True).stderr
+    marker = "missing in vocabulary: '"
+    return [line.split(marker, 1)[1].rstrip("'") for line in err.splitlines() if marker in line]
+
+
+def write_setting(config_path: Path, key: str, value) -> None:
+    """Remplace (ou ajoute) la ligne « key = valeur » dans la config TOML."""
+    line = f"{key} = " + json.dumps(value, ensure_ascii=False)
+    lines = config_path.read_text().splitlines() if config_path.exists() else []
+    for i, old in enumerate(lines):
+        if old.split("=", 1)[0].strip() == key:
+            lines[i] = line
+            break
+    else:
+        lines.append(line)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text("\n".join(lines) + "\n")
+
+
+def check_phrase(cfg: dict, phrase: str) -> tuple[list[str] | None, str]:
+    """Renvoie (phrases à écrire, message) ; phrases = None si refusée."""
+    phrase = normalize_phrase(phrase)
+    if len(phrase.split()) < 2:
+        return None, "Choisissez au moins deux mots (ex. « dis carlos ») : un seul mot se déclenche trop facilement."
+    missing = missing_words(cfg["model_dir"], [phrase])
+    if missing:
+        return None, f"Mots inconnus du modèle vocal : {', '.join(missing)}. Choisissez d'autres mots."
+    phrases = [phrase]
+    if phrase.startswith("dis "):  # « dis » et « dit » sonnent pareil
+        phrases.append("dit " + phrase[4:])
+    return phrases, f"Phrase de détection : « {phrase} »"
+
+
+def set_phrase(cfg: dict, config_path: Path, phrase: str) -> int:
+    """Vérifie la phrase de détection et l'écrit dans la config."""
+    phrases, msg = check_phrase(cfg, phrase)
+    print(msg)
+    if phrases is None:
+        return 2
+    write_setting(config_path, "phrases", phrases)
+    return 0
+
+
+# Réglages modifiables : clé -> (libellé, type, contrôle de valeur, aide).
+SETTINGS = {
+    "min_confidence": ("Seuil de confiance (0-1)", float, lambda v: 0 < v <= 1,
+                       "plus bas = réagit plus facilement, plus haut = moins de faux déclenchements"),
+    "cooldown": ("Pause après un déclenchement (s)", float, lambda v: 0 <= v <= 120, ""),
+    "target": ("Cible (desktop / cli)", str, lambda v: v in ("desktop", "cli"), ""),
+    "voice_click": ("Clic auto sur le mode vocal (oui / non)", bool, lambda v: True, ""),
+    "voice_match_threshold": ("Seuil de ressemblance de l'icône (0-1)", float, lambda v: 0 < v <= 1, ""),
+    "notify": ("Notification de bureau (oui / non)", bool, lambda v: True, ""),
+}
+DEFAULT_SOUND = DEFAULTS["sound"]
+
+
+def parse_value(kind, text: str):
+    text = text.strip()
+    if kind is bool:
+        if text.lower() in ("oui", "o", "yes", "y", "true", "1", "on"):
+            return True
+        if text.lower() in ("non", "n", "no", "false", "0", "off"):
+            return False
+        raise ValueError
+    if kind is float:
+        return float(text.replace(",", "."))
+    return text.lower()
+
+
+def set_setting(cfg: dict, config_path: Path, assignment: str) -> int:
+    """--set cle=valeur (ex. min_confidence=0.6, sound=non, phrase=dis marcel)."""
+    if "=" not in assignment:
+        print("Format : --set cle=valeur")
+        return 2
+    key, raw = (x.strip() for x in assignment.split("=", 1))
+    if key in ("phrase", "phrases"):
+        return set_phrase(cfg, config_path, raw)
+    if key == "sound":
+        on = parse_value(bool, raw) if raw.lower() not in ("", '""') else False
+        write_setting(config_path, "sound", DEFAULT_SOUND if on else "")
+        print(f"Bip : {'oui' if on else 'non'}")
+        return 0
+    if key not in SETTINGS:
+        print(f"Réglage inconnu : {key}. Possibles : phrase, sound, {', '.join(SETTINGS)}")
+        return 2
+    label, kind, ok, _ = SETTINGS[key]
+    try:
+        value = parse_value(kind, raw)
+    except ValueError:
+        value = None
+    if value is None or not ok(value):
+        print(f"Valeur invalide pour {label} : {raw}")
+        return 2
+    write_setting(config_path, key, value)
+    print(f"{label} : {fmt(value)}")
+    return 0
+
+
+def fmt(v) -> str:
+    return "oui" if v is True else "non" if v is False else str(v)
+
+
+def recent_scores(n: int = 20) -> list[float]:
+    """Derniers scores de confiance de la phrase, lus dans le log du service."""
+    log_file = Path.home() / ".cache" / "disclaude.log"
+    try:
+        lines = log_file.read_text(errors="ignore").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        if "(confiance " in line:
+            try:
+                out.append(float(line.rsplit("(confiance ", 1)[1].rstrip(")")))
+            except ValueError:
+                pass
+    return out[-n:]
+
+
+def restart_service() -> None:
+    if subprocess.run(["systemctl", "--user", "is-enabled", "disclaude"],
+                      capture_output=True).returncode == 0:
+        subprocess.run(["systemctl", "--user", "restart", "disclaude"])
+        print("Service redémarré avec les nouveaux réglages.")
+
+
+def configure(config_path: Path, is_default: bool) -> int:
+    """Menu interactif de réglage."""
+    changed = False
+    while True:
+        cfg = load_config(config_path)
+        keys = list(SETTINGS)
+        print(f"\nRéglages disCarlos ({config_path})")
+        print(f"  1. Phrase de détection : {cfg['phrases'][0]}")
+        for i, k in enumerate(keys, start=2):
+            print(f"  {i}. {SETTINGS[k][0]} : {fmt(cfg[k])}")
+        n_sound = len(keys) + 2
+        print(f"  {n_sound}. Bip à la détection (oui / non) : {fmt(bool(cfg['sound']))}")
+        print(f"  {n_sound + 1}. Calibrer l'icône du mode vocal")
+        print("  q. Quitter")
+        choice = input("Choix : ").strip().lower()
+        if choice in ("q", ""):
+            break
+        if choice == "1":
+            new = input(f"Nouvelle phrase [{cfg['phrases'][0]}] : ").strip()
+            if new and set_phrase(cfg, config_path, new) == 0:
+                changed = True
+        elif choice.isdigit() and 2 <= int(choice) < n_sound:
+            key = keys[int(choice) - 2]
+            label, _, _, help_text = SETTINGS[key]
+            if help_text:
+                print(f"  ({help_text})")
+            if key == "min_confidence":
+                scores = recent_scores()
+                if scores:
+                    print(f"  Vos derniers scores : {', '.join(f'{x:.2f}' for x in scores[-8:])}"
+                          f" (min {min(scores):.2f}, moyenne {sum(scores) / len(scores):.2f})")
+            new = input(f"{label} [{fmt(cfg[key])}] : ").strip()
+            if new and set_setting(cfg, config_path, f"{key}={new}") == 0:
+                changed = True
+        elif choice == str(n_sound):
+            new = input(f"Bip à la détection [{fmt(bool(cfg['sound']))}] : ").strip()
+            if new and set_setting(cfg, config_path, f"sound={new}") == 0:
+                changed = True
+        elif choice == str(n_sound + 1):
+            calibrate(cfg)
+        else:
+            print("Choix inconnu.")
+    if changed and is_default:
+        restart_service()
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -347,6 +531,14 @@ def main() -> int:
                     / "disclaude" / "config.toml")
     ap.add_argument("--test-trigger", action="store_true",
                     help="déclenche l'action une fois, sans écouter le micro")
+    ap.add_argument("--set-phrase", metavar="PHRASE",
+                    help="vérifie la phrase de détection et l'écrit dans la config")
+    ap.add_argument("--configure", action="store_true",
+                    help="menu interactif : phrase, seuil de confiance, bip, cible…")
+    ap.add_argument("--set", metavar="CLE=VALEUR", action="append",
+                    help="modifie un réglage, ex. --set min_confidence=0.6 --set sound=non")
+    ap.add_argument("--get-phrase", action="store_true",
+                    help="affiche la phrase de détection actuelle")
     ap.add_argument("--calibrate", action="store_true",
                     help="mémorise l'icône mode vocal de Claude desktop (souris dessus)")
     ap.add_argument("--dry-run", action="store_true",
@@ -354,6 +546,19 @@ def main() -> int:
     args = ap.parse_args()
 
     cfg = load_config(args.config)
+    default_config = args.config == ap.get_default("config")
+    if args.configure:
+        return configure(args.config, default_config)
+    if args.set:
+        rc = max(set_setting(load_config(args.config), args.config, a) for a in args.set)
+        if rc == 0 and default_config:
+            restart_service()
+        return rc
+    if args.set_phrase is not None:
+        return set_phrase(cfg, args.config, args.set_phrase)
+    if args.get_phrase:
+        print(cfg["phrases"][0])
+        return 0
     if args.calibrate:
         return calibrate(cfg)
     if args.test_trigger:
@@ -373,7 +578,7 @@ def main() -> int:
          "-c", "1", "-t", "raw"],
         stdout=subprocess.PIPE,
     )
-    log("à l'écoute… dites « Dis Carlos »")
+    log(f"à l'écoute… dites « {cfg['phrases'][0]} »")
     mute_until = 0.0
     try:
         while True:

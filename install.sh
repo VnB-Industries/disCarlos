@@ -55,6 +55,19 @@ else
   cp "$DIR/config.example.toml" "$CONF_DIR/config.toml"
 fi
 
+# Phrase de détection, choisie par l'utilisateur (Entrée = garder l'actuelle).
+PY="$DIR/.venv/bin/python"
+if [ -t 0 ]; then
+  current="$("$PY" "$DIR/disclaude.py" --get-phrase)"
+  echo
+  echo "Phrase qui réveille Claude : au moins deux mots français, ex. « dis carlos »."
+  while true; do
+    read -rp "Phrase de détection [$current] : " phrase
+    "$PY" "$DIR/disclaude.py" --set-phrase "${phrase:-$current}" && break
+  done
+fi
+PHRASE="$("$PY" "$DIR/disclaude.py" --get-phrase)"
+
 echo "→ service systemd utilisateur (démarre avec la session)"
 mkdir -p "$UNIT_DIR" "$HOME/.cache"
 sed "s|@DIR@|$DIR|g" "$DIR/disclaude.service" > "$UNIT_DIR/disclaude.service"
@@ -70,7 +83,8 @@ Installé. Il reste à calibrer l'icône du mode vocal de Claude desktop :
   3. Pendant le compte à rebours, posez la souris sur l'icône « onde sonore »
      (en bas à droite de la zone de saisie) sans bouger.
 
-Ensuite, dites « Dis Carlos ».
-  Config : $CONF_DIR/config.toml
-  Logs   : tail -f ~/.cache/disclaude.log
+Ensuite, dites « $PHRASE ».
+  Réglages : $DIR/configure.sh (phrase, seuil de confiance, bip…)
+  Config   : $CONF_DIR/config.toml
+  Logs     : tail -f ~/.cache/disclaude.log
 EOF
